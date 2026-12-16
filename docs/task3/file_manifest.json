@@ -1,0 +1,273 @@
+{
+  "description": "Original Task 3 source inventory with current hashes. Requested documentation/metadata corrections are marked authorized_update; unmodified response and scoring artifacts retain original hashes.",
+  "files": [
+    {
+      "source": "新加的内容/DeepSeek_group_results.csv",
+      "destination": "results/task3/synthetic/group_results.csv",
+      "action": "move",
+      "original_bytes": 238842,
+      "original_sha256": "844006eda1028d1ed1c84687ae40cfb4774fa243d6731d9593b9b9ae5745e137",
+      "stored_sha256": "844006eda1028d1ed1c84687ae40cfb4774fa243d6731d9593b9b9ae5745e137"
+    },
+    {
+      "source": "新加的内容/DeepSeek_responses.csv",
+      "destination": "data/task3/synthetic/responses.csv",
+      "action": "move",
+      "original_bytes": 8401654,
+      "original_sha256": "d02d3d35de614df47aff528fb1c04cc2f758acb5caaf2deb107b03de96724f7f",
+      "stored_sha256": "d02d3d35de614df47aff528fb1c04cc2f758acb5caaf2deb107b03de96724f7f"
+    },
+    {
+      "source": "新加的内容/Task3_Declaration_DeepSeek_Only.docx",
+      "destination": "docs/task3/synthetic_experiment.docx",
+      "action": "move",
+      "original_bytes": 31652,
+      "original_sha256": "899c896b385ec3b4c0e4854b75f1a2e0a01a92c1b3cec59f2de6add99ba54169",
+      "stored_sha256": "899c896b385ec3b4c0e4854b75f1a2e0a01a92c1b3cec59f2de6add99ba54169"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/Figures/Robustness_MAE_by_condition.png",
+      "destination": "results/task3/historical/figures/Robustness_MAE_by_condition.png",
+      "action": "move",
+      "original_bytes": 292637,
+      "original_sha256": "d81ced0d7e9badbf4588793491f2029570c2bdeac2a6011ab7e7f9552f5ad2c5",
+      "stored_sha256": "d81ced0d7e9badbf4588793491f2029570c2bdeac2a6011ab7e7f9552f5ad2c5"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/Figures/Robustness_benchmark_comparison.png",
+      "destination": "results/task3/historical/figures/Robustness_benchmark_comparison.png",
+      "action": "move",
+      "original_bytes": 147129,
+      "original_sha256": "103c2ab93f2eb8b7bc08a0cd0d5178a4c4132d0df08a055d4b08ad048e743033",
+      "stored_sha256": "103c2ab93f2eb8b7bc08a0cd0d5178a4c4132d0df08a055d4b08ad048e743033"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/Figures/Robustness_distribution_comparison.png",
+      "destination": "results/task3/historical/figures/Robustness_distribution_comparison.png",
+      "action": "authorized_update",
+      "original_bytes": 251009,
+      "original_sha256": "1973eb2b28e57c6ec5c0ad373834e77485041bc393786e6b4834c80e7850bd33",
+      "stored_sha256": "e60e69adcae902e4e3ce0dfe728a9879072a927f3c51be6c1339f3230b4f655f",
+      "update_note": "Regenerated the scientific plot from identical observations and bins with output gap labeled percent (%)."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/Figures/Robustness_label_influence.png",
+      "destination": "results/task3/historical/figures/Robustness_label_influence.png",
+      "action": "move",
+      "original_bytes": 230274,
+      "original_sha256": "eed52d70008434a9009d4f9a4b61606d3c46e790d84abafcf2d0958cbbfee0c3",
+      "stored_sha256": "eed52d70008434a9009d4f9a4b61606d3c46e790d84abafcf2d0958cbbfee0c3"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/Figures/Robustness_preference_recovery.png",
+      "destination": "results/task3/historical/figures/Robustness_preference_recovery.png",
+      "action": "move",
+      "original_bytes": 88088,
+      "original_sha256": "33f9f42623649f20c5b9ffdbf6ac077886b81c30875e3bfe2aa3d80e49dcf158",
+      "stored_sha256": "33f9f42623649f20c5b9ffdbf6ac077886b81c30875e3bfe2aa3d80e49dcf158"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/Task3_Historical_US_Robustness_Analysis_FINAL.docx",
+      "destination": "docs/task3/historical_robustness.docx",
+      "action": "authorized_update",
+      "original_bytes": 1051758,
+      "original_sha256": "779ec6a19a27cd160a1f4eb6621f6c40b97cc5c0a5a0daf5b6af8d319b73dcb1",
+      "stored_sha256": "cea62fc78841d7d6e5b0210e56e66f8d7efe0f6e08b2d91101d3e7c59e295808",
+      "update_note": "Corrected output-gap units and benchmark description; replaced the distribution chart with the same data and corrected unit label."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/Task3_Robustness_Results_FINAL.xlsx",
+      "destination": "results/task3/historical/robustness_results.xlsx",
+      "action": "move",
+      "original_bytes": 137699,
+      "original_sha256": "c5821b16a8855ffe5e01152a120d53a336394d239c76267c227329017a06356d",
+      "stored_sha256": "c5821b16a8855ffe5e01152a120d53a336394d239c76267c227329017a06356d"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/empirical_deepseek_scored_by_request.csv",
+      "destination": "results/task3/historical/empirical_deepseek_scored_by_request.csv",
+      "action": "move",
+      "original_bytes": 11610310,
+      "original_sha256": "01d108a09928d07cde9bd23f473de6d02dcd7a8acfa82253ab3bc060d1d2c58f",
+      "stored_sha256": "01d108a09928d07cde9bd23f473de6d02dcd7a8acfa82253ab3bc060d1d2c58f"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/empirical_deepseek_scored_by_type.csv",
+      "destination": "results/task3/historical/empirical_deepseek_scored_by_type.csv",
+      "action": "move",
+      "original_bytes": 12543606,
+      "original_sha256": "ab14a57e35e7d7ba7047fb7535f480379a39c55010fad4a896b5735b48594687",
+      "stored_sha256": "ab14a57e35e7d7ba7047fb7535f480379a39c55010fad4a896b5735b48594687"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/historical_tradeoff_diagnostics.csv",
+      "destination": "results/task3/historical/historical_tradeoff_diagnostics.csv",
+      "action": "move",
+      "original_bytes": 666,
+      "original_sha256": "d25d36ff76699aa4806d9bf814e648d4335154f78572d9de809679874856ba2f",
+      "stored_sha256": "d25d36ff76699aa4806d9bf814e648d4335154f78572d9de809679874856ba2f"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/01_Final_Results/run_metadata.json",
+      "destination": "results/task3/historical/run_metadata.json",
+      "action": "authorized_update",
+      "original_bytes": 472,
+      "original_sha256": "08a4ef7fa3d3e483b3004af5974c861b79e40182c65f8dbd8a0167e566990921",
+      "stored_sha256": "670e3c14a13f1b6fcce7024b21a7a5cc5f91409fd16695a5504c99fe6783113b",
+      "update_note": "Updated workbook filename to robustness_results.xlsx; recorded experiment counts unchanged."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/02_Raw_Data/DeepSeek_Raw_Responses_48375.csv",
+      "destination": "data/task3/historical/responses.csv",
+      "action": "move",
+      "original_bytes": 8276566,
+      "original_sha256": "5ff7f92f1206faea3cfb11d86b89b7c47c2ea8417bc9843cb0b5aeafb47e0226",
+      "stored_sha256": "5ff7f92f1206faea3cfb11d86b89b7c47c2ea8417bc9843cb0b5aeafb47e0226"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/02_Raw_Data/Original_DeepSeek_Group_Results.csv",
+      "destination": "results/task3/synthetic/group_results.csv",
+      "action": "deduplicate_identical",
+      "original_bytes": 238842,
+      "original_sha256": "844006eda1028d1ed1c84687ae40cfb4774fa243d6731d9593b9b9ae5745e137",
+      "stored_sha256": "844006eda1028d1ed1c84687ae40cfb4774fa243d6731d9593b9b9ae5745e137"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/02_Raw_Data/Original_Synthetic_Test_Scenarios.csv",
+      "destination": "data/task3/synthetic/test_scenarios.csv",
+      "action": "move",
+      "original_bytes": 1602,
+      "original_sha256": "54fc5f0050072be03d8afcd7f5f742949b60b052161575489cc6bda1910378c7",
+      "stored_sha256": "54fc5f0050072be03d8afcd7f5f742949b60b052161575489cc6bda1910378c7"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/02_Raw_Data/US_Macro_Quarterly_2000_2025.csv",
+      "destination": "data/task3/historical/macro_quarterly_2000_2025.csv",
+      "action": "move",
+      "original_bytes": 20359,
+      "original_sha256": "7912def87e379578919781a1b9689ada7b9ec332d951c6c76a2ea5869a2e32d5",
+      "stored_sha256": "7912def87e379578919781a1b9689ada7b9ec332d951c6c76a2ea5869a2e32d5"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/03_Experiment_Design/All_48375_DeepSeek_Requests.jsonl",
+      "destination": "data/task3/design/historical_requests.jsonl.gz",
+      "action": "lossless_gzip",
+      "original_bytes": 166109580,
+      "original_sha256": "6475e5303e7038450fe9fea0696230888e031be9c4a86b478839c6a648656a33",
+      "stored_sha256": "15e7e97ec82433ba46c4bb263f5caaeffadef5750b729e6d5c9f841d28157234"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/03_Experiment_Design/Response_Template.csv",
+      "destination": "data/task3/design/historical_response_template.csv",
+      "action": "move",
+      "original_bytes": 6619546,
+      "original_sha256": "88a47a45dfe9891122615818df817bd5b986c54de3a7034ec98136703f75911a",
+      "stored_sha256": "88a47a45dfe9891122615818df817bd5b986c54de3a7034ec98136703f75911a"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/03_Experiment_Design/US_Historical_Scenarios_With_Synthetic_Truth.csv",
+      "destination": "data/task3/design/historical_scenarios_with_truth.csv",
+      "action": "move",
+      "original_bytes": 8585,
+      "original_sha256": "99f9aeb3c28d583833b509fb27c2df4c0c904376a75217d70dda4a856962afaf",
+      "stored_sha256": "99f9aeb3c28d583833b509fb27c2df4c0c904376a75217d70dda4a856962afaf"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/03_Experiment_Design/contexts.jsonl",
+      "destination": "data/task3/design/contexts.jsonl",
+      "action": "move",
+      "original_bytes": 783586,
+      "original_sha256": "997777bfe410ac06c9f4c95b75e4066bf3a31ff2b752368d1f736703b5ad3839",
+      "stored_sha256": "997777bfe410ac06c9f4c95b75e4066bf3a31ff2b752368d1f736703b5ad3839"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/03_Experiment_Design/prompts.json",
+      "destination": "data/task3/design/prompts.json",
+      "action": "authorized_update",
+      "original_bytes": 4824,
+      "original_sha256": "c6b3038907b31f2bd91f475a1fd2868b6589794f3f634ba630753e1cd4374b0d",
+      "stored_sha256": "2d9cc0431a65e0dcb0a2a1927557cd1a6d97b9a84abc776d8bcc89b65c4a40e5",
+      "update_note": "Updated completion status and removed stale pilot notes; model-facing fields unchanged."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/04_Code/README_Task3.txt",
+      "destination": "docs/task3/archive/README_Task3.txt",
+      "action": "move",
+      "original_bytes": 2154,
+      "original_sha256": "4f24b316fccb4ec06f2230a6de87f9789f257c84967f78d07333e5821de6b16b",
+      "stored_sha256": "4f24b316fccb4ec06f2230a6de87f9789f257c84967f78d07333e5821de6b16b"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/04_Code/deepseek_runner.py",
+      "destination": "scripts/task3/deepseek_runner.py",
+      "action": "relocate_code_and_update_paths",
+      "original_bytes": 9618,
+      "original_sha256": "bd9a903dce1d692082c77f514782adff63644f47550bff48535901214de8d170",
+      "stored_sha256": "ee6ff294f6b3506556fcc79a06776cf89f94b20d8157ff20921897239e38fe87",
+      "original_copy": "docs/task3/archive/original_code/deepseek_runner.py.txt",
+      "update_note": "Repository paths, gzip support and shared-function organization updated; experimental scoring calculations retained. Distribution plot output-gap unit corrected."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/04_Code/requirements.txt",
+      "destination": "docs/task3/archive/requirements.txt",
+      "action": "move",
+      "original_bytes": 66,
+      "original_sha256": "38544f260268235e1d2c444115dd2acb46da1697735cc7fd64879b83413020c6",
+      "stored_sha256": "38544f260268235e1d2c444115dd2acb46da1697735cc7fd64879b83413020c6"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/04_Code/sync_report_figures.py",
+      "destination": "scripts/task3/sync_report_figures.py",
+      "action": "relocate_code_and_update_paths",
+      "original_bytes": 1202,
+      "original_sha256": "9f142aa43ef3623b4816e6a70d2f8dc5a2eacfd6526414fa833c4f49284ae024",
+      "stored_sha256": "c3b094fd20937fbeca18824b03d14af43e73d55f54aac415936801a0c4662f45",
+      "original_copy": "docs/task3/archive/original_code/sync_report_figures.py.txt",
+      "update_note": "Repository paths, gzip support and shared-function organization updated; experimental scoring calculations retained. Distribution plot output-gap unit corrected."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/04_Code/task3.py",
+      "destination": "scripts/task3/task3.py",
+      "action": "relocate_code_and_update_paths",
+      "original_bytes": 35668,
+      "original_sha256": "d7dff21d5067de44d237dd8bbb82d313371e253b5a5a4d3f7fc935e82173e9f9",
+      "stored_sha256": "b64b6251d96870e2824ec6149f46bbc0ac9f13ad43d840019143003a6780e55f",
+      "original_copy": "docs/task3/archive/original_code/task3.py.txt",
+      "update_note": "Repository paths, gzip support and shared-function organization updated; experimental scoring calculations retained. Distribution plot output-gap unit corrected."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/04_Code/task3_teacher_aligned_analysis.py",
+      "destination": "scripts/task3/task3_teacher_aligned_analysis.py",
+      "action": "relocate_code_and_update_paths",
+      "original_bytes": 59165,
+      "original_sha256": "7c2fc1f3a1e95ac08e35ab190cc2611e2452f5ca08521a3ff6c3b8cdb530d4b9",
+      "stored_sha256": "859a938e0683db9d7e73b455efcd36cb7347bd109cc8c96f8ace9d778cfe7fb4",
+      "original_copy": "docs/task3/archive/original_code/task3_teacher_aligned_analysis.py.txt",
+      "update_note": "Repository paths, gzip support and shared-function organization updated; experimental scoring calculations retained. Distribution plot output-gap unit corrected."
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/MANIFEST_SHA256.txt",
+      "destination": "docs/task3/archive/MANIFEST_SHA256.txt",
+      "action": "move",
+      "original_bytes": 3014,
+      "original_sha256": "105d7be7061482d4ac545ceeac9de95fdd54bd81ca80ead555ed3653e4cd52b3",
+      "stored_sha256": "105d7be7061482d4ac545ceeac9de95fdd54bd81ca80ead555ed3653e4cd52b3"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Final_Package/PACKAGE_README.txt",
+      "destination": "docs/task3/archive/PACKAGE_README.txt",
+      "action": "move",
+      "original_bytes": 3456,
+      "original_sha256": "e4b021e6149baadbbe1d4a35fc4ec2410c1b54bf8f527a5ffa7c3e80caf2617e",
+      "stored_sha256": "e4b021e6149baadbbe1d4a35fc4ec2410c1b54bf8f527a5ffa7c3e80caf2617e"
+    },
+    {
+      "source": "新加的内容/Task3_Historical_US_Robustness_Analysis_updated.docx",
+      "destination": "docs/task3/archive/historical_robustness_updated.docx",
+      "action": "move",
+      "original_bytes": 885973,
+      "original_sha256": "da34204a21634e4e16633aa717b1c3d581dad7767a2737a54d4e8dace32ce72e",
+      "stored_sha256": "da34204a21634e4e16633aa717b1c3d581dad7767a2737a54d4e8dace32ce72e"
+    }
+  ]
+}

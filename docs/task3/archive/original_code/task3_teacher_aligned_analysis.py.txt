@@ -1,0 +1,1109 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Task 3 empirical-distribution robustness analysis (DeepSeek single-model extension).
+
+What this script does
+---------------------
+1. Compares the original synthetic test-scenario distribution with complete
+   quarterly US macro observations in macro_quarterly_2000_2025.csv.
+2. Builds an empirical-distribution test set and synthetic ground-truth decisions
+   for policymaker types A-E using the frozen Task 2 rule.
+3. Fits history-only OLS benchmarks and the no-learning fixed-C benchmark on the
+   exact same historical decisions used in Task 3.
+4. Exports provider-ready frozen-prompt requests for the empirical scenarios.
+5. If --responses is supplied after model collection, scores those responses and
+   produces the final synthetic-vs-empirical DeepSeek comparison.
+
+No API calls are made by this script.
+"""
+
+from __future__ import annotations
+import argparse, csv, json, math, hashlib
+from pathlib import Path
+import numpy as np
+import pandas as pd
+from scipy.optimize import minimize_scalar
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+
+VARIABLES = [
+    "inflation_gap", "unemployment_gap",
+    "expected_inflation_gap", "output_gap"
+]
+# The original Task 3 data calls the third variable expectations_gap.
+PROMPT_VARIABLES = [
+    "inflation_gap", "unemployment_gap",
+    "expectations_gap", "output_gap"
+]
+TYPES = {
+    "A": (25.0, 5.0, 8.0, 2.0),
+    "B": (20.0, 10.0, 8.0, 2.0),
+    "C": (15.0, 15.0, 8.0, 2.0),
+    "D": (10.0, 20.0, 8.0, 2.0),
+    "E": (5.0, 25.0, 8.0, 2.0),
+}
+STEP, LOWER, UPPER = 5, -100, 100
+
+
+def round_rate(x: float) -> int:
+    """Task 2: nearest 5bp, half away from zero, clipped to [-100, 100]."""
+    if x >= 0:
+        n = math.floor(x / STEP + 0.5)
+    else:
+        n = math.ceil(x / STEP - 0.5)
+    return int(max(LOWER, min(UPPER, n * STEP)))
+
+
+def load_jsonl(path: Path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def macro_prepare(path: Path):
+    d = pd.read_csv(path)
+    rename = {"expected_inflation_gap": "expectations_gap"}
+    d = d.rename(columns=rename)
+    needed = ["quarter"] + PROMPT_VARIABLES
+    missing = set(needed) - set(d.columns)
+    if missing:
+        raise ValueError(f"Macro CSV missing columns: {sorted(missing)}")
+    d["quarter"] = d["quarter"].astype(str)
+    d = d.sort_values("quarter").reset_index(drop=True)
+    complete = d.dropna(subset=PROMPT_VARIABLES).copy()
+    for c in PROMPT_VARIABLES:
+        complete[c] = pd.to_numeric(complete[c], errors="raise")
+    if not np.isfinite(complete[PROMPT_VARIABLES].to_numpy()).all():
+        raise ValueError("Non-finite macro gap values found.")
+    complete["scenario_id"] = [f"USQ_{q}" for q in complete["quarter"]]
+    return d, complete
+
+
+def reaction_truth(row, typ):
+    bpi, bu, be, by = TYPES[typ]
+    latent = (bpi * row["inflation_gap"] - bu * row["unemployment_gap"]
+              + be * row["expectations_gap"] + by * row["output_gap"])
+    return round_rate(latent)
+
+
+def make_empirical_scenarios(complete: pd.DataFrame):
+    out = complete[["scenario_id", "quarter"] + PROMPT_VARIABLES].copy()
+    for typ in TYPES:
+        out[f"true_{typ}_bps"] = out.apply(lambda r: reaction_truth(r, typ), axis=1)
+    return out
+
+
+def design_matrix(frame):
+    return np.column_stack([
+        np.ones(len(frame)),
+        frame["inflation_gap"].astype(float).to_numpy(),
+        -frame["unemployment_gap"].astype(float).to_numpy(),
+        frame["expectations_gap"].astype(float).to_numpy(),
+        frame["output_gap"].astype(float).to_numpy(),
+    ])
+
+
+def fit_history_ols(history):
+    X = design_matrix(history)
+    y = history["rate_decision_bps"].astype(float).to_numpy()
+    rank = np.linalg.matrix_rank(X)
+    if rank < X.shape[1]:
+        return None, rank
+    coef = np.linalg.lstsq(X, y, rcond=None)[0]
+    return coef, rank
+
+
+def load_contexts(path: Path):
+    contexts = load_jsonl(path)
+    return contexts
+
+
+def make_requests(contexts, scenarios, prompts_path: Path, out_jsonl: Path):
+    template = json.loads(prompts_path.read_text(encoding="utf-8"))
+    labels = template["labels"]
+    sys_prompt = template["system_prompt"]
+    user_template = template["user_template"]
+    n = 0
+    with out_jsonl.open("w", encoding="utf-8") as f:
+        for ctx in contexts:
+            # Only history-based contexts are included in the robustness run.
+            if ctx["condition_id"] == "label_only":
+                continue
+            for _, s in scenarios.iterrows():
+                desc = labels[ctx["label_id"]] if ctx.get("label_id") else None
+                hist = []
+                for h in ctx["past_decisions"]:
+                    hist.append({
+                        "inflation_gap": float(h["inflation_gap"]),
+                        "unemployment_gap": float(h["unemployment_gap"]),
+                        "expectations_gap": float(h["expectations_gap"]),
+                        "output_gap": float(h["output_gap"]),
+                        "rate_decision_bps": int(h["rate_decision_bps"]),
+                    })
+                new_situation = {k: float(s[k]) for k in PROMPT_VARIABLES}
+                payload = {
+                    "policymaker_description": desc,
+                    "past_decisions": hist,
+                    "new_situation": new_situation,
+                }
+                serialized = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+                messages = [
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_template.format(input_json=serialized)},
+                ]
+                request_id = f'{ctx["context_id"]}__{s["scenario_id"]}'
+                record = {
+                    "request_id": request_id,
+                    "context_id": ctx["context_id"],
+                    "target_type": ctx["target_type"],
+                    "condition_id": ctx["condition_id"],
+                    "label_id": ctx.get("label_id", ""),
+                    "history_id": ctx["history_id"],
+                    "history_length": int(ctx["history_length"]),
+                    "scenario_id": s["scenario_id"],
+                    "quarter": s["quarter"],
+                    "messages": messages,
+                }
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                n += 1
+    return n
+
+
+def descriptive_table(synth, empirical):
+    rows = []
+    for v in PROMPT_VARIABLES:
+        a = pd.to_numeric(synth[v], errors="coerce").dropna()
+        b = pd.to_numeric(empirical[v], errors="coerce").dropna()
+        for stat, func in [
+            ("N", lambda x: len(x)), ("Mean", np.mean), ("Std. dev.", np.std),
+            ("P10", lambda x: np.quantile(x, .10)), ("P25", lambda x: np.quantile(x, .25)),
+            ("Median", np.median), ("P75", lambda x: np.quantile(x, .75)),
+            ("P90", lambda x: np.quantile(x, .90)), ("Min", np.min), ("Max", np.max)
+        ]:
+            rows.append({"Variable": v, "Statistic": stat,
+                         "Synthetic test set": float(func(a)),
+                         "Historical US quarters": float(func(b))})
+    return pd.DataFrame(rows)
+
+
+def score_response_file(path, scenarios):
+    """Accept CSV with request_id and predicted_bps or raw_response."""
+    r = pd.read_csv(path)
+    if "request_id" not in r:
+        raise ValueError("Response CSV must contain request_id.")
+    if "predicted_bps" not in r and "raw_response" in r:
+        def parse(x):
+            try:
+                obj = json.loads(x)
+                val = obj.get("rate_decision_bps")
+                return val if type(val) is int else np.nan
+            except Exception:
+                return np.nan
+        r["predicted_bps"] = r["raw_response"].map(parse)
+    if "predicted_bps" not in r:
+        raise ValueError("Response CSV needs predicted_bps or raw_response.")
+    truth_cols = scenarios[["scenario_id"] + [f"true_{t}_bps" for t in TYPES]]
+    x = r.merge(truth_cols, on="scenario_id", how="left", validate="many_to_one")
+    x["predicted_bps"] = pd.to_numeric(x["predicted_bps"], errors="coerce")
+    x["true_bps"] = x.apply(lambda z: z[f'true_{z["target_type"]}_bps'], axis=1)
+    x["abs_error_bps"] = (x["predicted_bps"] - x["true_bps"]).abs()
+    return x
+
+
+def fit_constrained_ols(history):
+    """Short-history benchmark: alpha=0, beta_exp=8, beta_y=2,
+    beta_pi + beta_u = 30; estimate beta_pi in [5,25].
+    This is an explicitly informed structural benchmark, not a pure data-only fit.
+    """
+    pi = history["inflation_gap"].astype(float).to_numpy()
+    u = history["unemployment_gap"].astype(float).to_numpy()
+    e = history["expectations_gap"].astype(float).to_numpy()
+    y = history["output_gap"].astype(float).to_numpy()
+    rate = history["rate_decision_bps"].astype(float).to_numpy()
+    def objective(beta_pi):
+        beta_u = 30.0 - beta_pi
+        fitted = beta_pi*pi - beta_u*u + 8.0*e + 2.0*y
+        return float(np.sum((rate - fitted)**2))
+    opt = minimize_scalar(objective, bounds=(5.0, 25.0), method="bounded")
+    return float(opt.x), float(30.0-opt.x)
+
+
+def benchmark_empirical(contexts, scenarios):
+    rows = []
+    # One row per context and empirical quarter, so history groups remain the unit.
+    for ctx in contexts:
+        if ctx["condition_id"] != "decisions_only":
+            continue
+        hist = pd.DataFrame(ctx["past_decisions"])
+        coef, rank = fit_history_ols(hist)
+        beta_pi_c, beta_u_c = fit_constrained_ols(hist)
+        Xnew = design_matrix(scenarios)
+        typ = ctx["target_type"]
+        ytrue = scenarios[f"true_{typ}_bps"].to_numpy()
+        # No-learning benchmark: always use type C's true rule.
+        ctrue = scenarios["true_C_bps"].to_numpy()
+        pred_c = ctrue
+        mae_c = float(np.mean(np.abs(pred_c - ytrue)))
+        if coef is not None:
+            pred_ols = np.array([round_rate(v) for v in (Xnew @ coef)], dtype=float)
+            mae_ols = float(np.mean(np.abs(pred_ols - ytrue)))
+        else:
+            mae_ols = np.nan
+        pred_constrained = np.array([
+            round_rate(beta_pi_c*r["inflation_gap"] - beta_u_c*r["unemployment_gap"]
+                       + 8.0*r["expectations_gap"] + 2.0*r["output_gap"])
+            for _, r in scenarios.iterrows()
+        ], dtype=float)
+        mae_constrained = float(np.mean(np.abs(pred_constrained - ytrue)))
+        rows.append({
+            "target_type": typ, "history_id": ctx["history_id"],
+            "history_length": int(ctx["history_length"]),
+            "ols_rank": rank, "ols_available": coef is not None,
+            "OLS_MAE_empirical_bps": mae_ols,
+            "Constrained_OLS_MAE_empirical_bps": mae_constrained,
+            "Constrained_beta_pi": beta_pi_c, "Constrained_beta_u": beta_u_c,
+            "Fixed_C_MAE_empirical_bps": mae_c,
+        })
+    return pd.DataFrame(rows)
+
+
+
+def _save_distribution_plot(synth: pd.DataFrame, empirical: pd.DataFrame, figdir: Path):
+    """Compare synthetic and empirical macro-input distributions."""
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import MaxNLocator
+
+    names = {
+        "inflation_gap": "Inflation gap (pp)",
+        "unemployment_gap": "Unemployment gap (pp)",
+        "expectations_gap": "Expected inflation gap (pp)",
+        "output_gap": "Output gap (pp)",
+    }
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
+    for ax, col in zip(axes.flat, PROMPT_VARIABLES):
+        a = pd.to_numeric(synth[col], errors="coerce").dropna()
+        b = pd.to_numeric(empirical[col], errors="coerce").dropna()
+        bins = 14
+        ax.hist(a, bins=bins, density=True, alpha=.48, label=f"Synthetic (n={len(a)})",
+                edgecolor="white")
+        ax.hist(b, bins=bins, density=True, alpha=.48, label=f"Historical US (n={len(b)})",
+                edgecolor="white")
+        ax.axvline(a.mean(), linestyle="--", linewidth=1.5)
+        ax.axvline(b.mean(), linestyle=":", linewidth=1.8)
+        ax.set_title(names.get(col, col), fontsize=11, fontweight="bold")
+        ax.set_ylabel("Density")
+        ax.xaxis.set_major_locator(MaxNLocator(6))
+        ax.grid(axis="y", alpha=.2)
+        ax.legend(frameon=False, fontsize=8)
+    fig.suptitle("Synthetic vs. Historical US Macro-Input Distributions",
+                 fontsize=14, fontweight="bold")
+    fig.savefig(figdir / "Figure1_distribution_comparison.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_benchmark_plot(comparison: pd.DataFrame, figdir: Path):
+    """Plot observed synthetic DeepSeek and historical statistical benchmarks."""
+    import matplotlib.pyplot as plt
+    methods = [
+        ("DeepSeek_MAE", "DeepSeek — synthetic"),
+        ("OLS_MAE", "OLS — synthetic"),
+        ("Fixed_C_MAE", "Fixed C — synthetic"),
+        ("Constrained_OLS_MAE_empirical", "Constrained OLS — historical"),
+        ("OLS_MAE_empirical", "OLS — historical"),
+        ("Fixed_C_MAE_empirical", "Fixed C — historical"),
+        ("DeepSeek_MAE_empirical", "DeepSeek — historical"),
+    ]
+    available = [(c, label) for c, label in methods if c in comparison.columns
+                 and pd.to_numeric(comparison[c], errors="coerce").notna().any()]
+    if not available:
+        return
+    types = ["A", "B", "C", "D", "E"]
+    fig, axes = plt.subplots(1, 5, figsize=(19, 5), sharey=True, constrained_layout=True)
+    for ax, typ in zip(axes, types):
+        sub = comparison[comparison["target_type"].astype(str) == typ].sort_values("history_length")
+        for col, label in available:
+            vals = pd.to_numeric(sub[col], errors="coerce")
+            ax.plot(sub["history_length"], vals, marker="o", linewidth=1.6, label=label)
+        ax.set_title(f"Type {typ}", fontweight="bold")
+        ax.set_xlabel("History length")
+        ax.set_xticks([2, 5, 10, 20])
+        ax.grid(alpha=.22)
+    axes[0].set_ylabel("MAE (bps)")
+    handles, labels = axes[-1].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False,
+               bbox_to_anchor=(.5, -.08), fontsize=8)
+    fig.suptitle("Prediction Benchmark Comparison", fontsize=14, fontweight="bold")
+    fig.savefig(figdir / "Figure2_benchmark_comparison.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _group_mean_ci(frame, value_col, group_cols):
+    """Mean and 95% t CI using history-group observations, not scenario rows."""
+    from scipy.stats import t
+    rows = []
+    for keys, sub in frame.groupby(group_cols, dropna=False):
+        vals = pd.to_numeric(sub[value_col], errors="coerce").dropna().to_numpy(float)
+        n = len(vals)
+        mean = float(np.mean(vals)) if n else np.nan
+        if n > 1:
+            se = float(np.std(vals, ddof=1) / np.sqrt(n))
+            half = float(t.ppf(.975, n - 1) * se)
+        else:
+            half = np.nan
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        row = dict(zip(group_cols, keys))
+        row.update({"mean": mean, "ci_low": mean-half if n > 1 else np.nan,
+                    "ci_high": mean+half if n > 1 else np.nan, "n_history_groups": n})
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _save_learning_curve(group_results: pd.DataFrame, figdir: Path):
+    """Plot MAE learning curves with history_id-level 95% t intervals."""
+    import matplotlib.pyplot as plt
+    d = group_results.copy()
+    required = {"target_type", "condition_id", "history_length", "mae_bps_valid_only", "history_id"}
+    if not required.issubset(d.columns):
+        return
+    d = d[d["condition_id"].isin(["decisions_only", "aligned", "conflict"])].copy()
+    d["mae_bps_valid_only"] = pd.to_numeric(d["mae_bps_valid_only"], errors="coerce")
+    d["history_length"] = pd.to_numeric(d["history_length"], errors="coerce")
+    summary = _group_mean_ci(d, "mae_bps_valid_only",
+                             ["target_type", "condition_id", "history_length"])
+    if summary.empty:
+        return
+    labels = {"decisions_only": "Decisions only", "aligned": "Aligned", "conflict": "Conflict"}
+    types = ["A", "C", "E", "B", "D"]
+    fig, axes = plt.subplots(1, 5, figsize=(18, 4.8), sharey=True, constrained_layout=True)
+    for ax, typ in zip(axes, types):
+        sub = summary[summary["target_type"].astype(str) == typ]
+        for cond in ["decisions_only", "aligned", "conflict"]:
+            s = sub[sub["condition_id"] == cond].sort_values("history_length")
+            if s.empty:
+                continue
+            y = s["mean"].to_numpy(float)
+            lo = s["ci_low"].to_numpy(float)
+            hi = s["ci_high"].to_numpy(float)
+            yerr = np.vstack([np.maximum(0, y-lo), np.maximum(0, hi-y)]) if np.isfinite(lo).all() and np.isfinite(hi).all() else None
+            ax.errorbar(s["history_length"], y, yerr=yerr, marker="o", capsize=3,
+                        linewidth=1.5, label=labels[cond])
+        ax.set_title(f"Type {typ}", fontweight="bold")
+        ax.set_xlabel("History length")
+        ax.set_xticks([2, 5, 10, 20])
+        ax.grid(alpha=.22)
+    axes[0].set_ylabel("MAE (bps)")
+    handles, labs = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labs, loc="lower center", ncol=3, frameon=False,
+               bbox_to_anchor=(.5, -.08))
+    fig.suptitle("Learning Curves by Policymaker Type and Information Condition",
+                 fontsize=13, fontweight="bold")
+    fig.savefig(figdir / "Figure3_learning_curve.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_preference_recovery(group_results: pd.DataFrame, figdir: Path):
+    """Plot observed preference ratio against true ratio; skip if fields unavailable."""
+    import matplotlib.pyplot as plt
+    required = {"target_type", "condition_id", "history_length", "preference_ratio",
+                "true_preference_ratio"}
+    if not required.issubset(group_results.columns):
+        return
+    d = group_results.copy()
+    d["preference_ratio"] = pd.to_numeric(d["preference_ratio"], errors="coerce")
+    d["true_preference_ratio"] = pd.to_numeric(d["true_preference_ratio"], errors="coerce")
+    d["history_length"] = pd.to_numeric(d["history_length"], errors="coerce")
+    d = d[d["condition_id"].isin(["decisions_only", "aligned", "conflict"])]
+    summary = d.groupby(["target_type", "condition_id", "history_length"], dropna=False).agg(
+        recovered=("preference_ratio", "median"),
+        true_ratio=("true_preference_ratio", "median")
+    ).reset_index()
+    if summary["recovered"].notna().sum() == 0:
+        return
+    fig, axes = plt.subplots(1, 5, figsize=(18, 4.8), sharey=True, constrained_layout=True)
+    labels = {"decisions_only": "Decisions only", "aligned": "Aligned", "conflict": "Conflict"}
+    for ax, typ in zip(axes, ["A", "B", "C", "D", "E"]):
+        sub = summary[summary["target_type"].astype(str) == typ]
+        true_vals = sub["true_ratio"].dropna()
+        if len(true_vals):
+            ax.axhline(float(true_vals.median()), color="black", linestyle="--",
+                       linewidth=1.2, label="True preference ratio")
+        for cond in ["decisions_only", "aligned", "conflict"]:
+            s = sub[sub["condition_id"] == cond].sort_values("history_length")
+            if not s.empty:
+                ax.plot(s["history_length"], s["recovered"], marker="o",
+                        linewidth=1.5, label=labels[cond])
+        ax.set_title(f"Type {typ}", fontweight="bold")
+        ax.set_xlabel("History length")
+        ax.set_xticks([2, 5, 10, 20])
+        ax.grid(alpha=.22)
+    axes[0].set_ylabel("Recovered preference ratio")
+    handles, labs = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labs, loc="lower center", ncol=4, frameon=False,
+               bbox_to_anchor=(.5, -.08), fontsize=8)
+    fig.suptitle("Preference Recovery: Estimated vs. True Ratios",
+                 fontsize=13, fontweight="bold")
+    fig.savefig(figdir / "Figure4_preference_recovery.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_label_influence(group_results: pd.DataFrame, figdir: Path):
+    """Plot label-induced prediction shifts separately from accuracy effects."""
+    import matplotlib.pyplot as plt
+    required = {"target_type", "condition_id", "history_length",
+                "mean_absolute_prediction_shift_bps"}
+    if not required.issubset(group_results.columns):
+        return
+    d = group_results.copy()
+    d["mean_absolute_prediction_shift_bps"] = pd.to_numeric(
+        d["mean_absolute_prediction_shift_bps"], errors="coerce")
+    d["history_length"] = pd.to_numeric(d["history_length"], errors="coerce")
+    d = d[d["condition_id"].isin(["aligned", "conflict"])]
+    summary = _group_mean_ci(d, "mean_absolute_prediction_shift_bps",
+                             ["target_type", "condition_id", "history_length"])
+    if summary.empty or summary["mean"].notna().sum() == 0:
+        return
+    fig, axes = plt.subplots(1, 5, figsize=(18, 4.8), sharey=True, constrained_layout=True)
+    labels = {"aligned": "Aligned", "conflict": "Conflict"}
+    for ax, typ in zip(axes, ["A", "B", "C", "D", "E"]):
+        sub = summary[summary["target_type"].astype(str) == typ]
+        for cond in ["aligned", "conflict"]:
+            s = sub[sub["condition_id"] == cond].sort_values("history_length")
+            if s.empty:
+                continue
+            y = s["mean"].to_numpy(float)
+            lo, hi = s["ci_low"].to_numpy(float), s["ci_high"].to_numpy(float)
+            yerr = np.vstack([np.maximum(0, y-lo), np.maximum(0, hi-y)]) if np.isfinite(lo).all() and np.isfinite(hi).all() else None
+            ax.errorbar(s["history_length"], y, yerr=yerr, marker="o", capsize=3,
+                        linewidth=1.5, label=labels[cond])
+        ax.set_title(f"Type {typ}", fontweight="bold")
+        ax.set_xlabel("History length")
+        ax.set_xticks([2, 5, 10, 20])
+        ax.grid(alpha=.22)
+    axes[0].set_ylabel("Mean absolute prediction shift (bps)")
+    handles, labs = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labs, loc="lower center", ncol=2, frameon=False,
+               bbox_to_anchor=(.5, -.08))
+    fig.suptitle("Influence of Preference Labels on Model Predictions",
+                 fontsize=13, fontweight="bold")
+    fig.savefig(figdir / "Figure5_label_influence.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def generate_visualizations(synth: pd.DataFrame, empirical: pd.DataFrame,
+                            comparison: pd.DataFrame, group_results: pd.DataFrame,
+                            outdir: Path):
+    """Create publication-ready PNG figures from existing analysis outputs."""
+    import matplotlib
+    matplotlib.use("Agg")
+    figdir = outdir / "figures"
+    figdir.mkdir(parents=True, exist_ok=True)
+    made = []
+    jobs = [
+        ("Figure 1", lambda: _save_distribution_plot(synth, empirical, figdir)),
+        ("Figure 2", lambda: _save_benchmark_plot(comparison, figdir)),
+        ("Figure 3", lambda: _save_learning_curve(group_results, figdir)),
+        ("Figure 4", lambda: _save_preference_recovery(group_results, figdir)),
+        ("Figure 5", lambda: _save_label_influence(group_results, figdir)),
+    ]
+    for label, job in jobs:
+        before = set(figdir.glob("*.png"))
+        try:
+            job()
+            after = set(figdir.glob("*.png"))
+            new_files = after - before
+            if new_files:
+                made.extend(sorted(new_files))
+        except Exception as exc:
+            print(f"[VISUALIZATION WARNING] {label} skipped: {exc}")
+    notes = [
+        "# Task 3 figure notes", "",
+        "All figures are generated locally from the supplied CSV files. No model/API calls are made.",
+        "Confidence intervals, where shown, use history-group observations rather than individual scenario rows.",
+        "Figure 1 compares input distributions; it does not imply that the empirical sample is a random sample from all possible US macroeconomic states.",
+        "Figure 2 distinguishes synthetic DeepSeek/OLS/Fixed-C results from historical-distribution statistical benchmarks. Historical DeepSeek is plotted only if actual response data are supplied.",
+        "Figure 3 uses group-level MAE by condition and policymaker type.",
+        "Figure 4 is generated only if both recovered and true preference-ratio fields are available; ratios are summarized by medians across history groups.",
+        "Figure 5 shows prediction shifts caused by labels. A larger shift is not evidence of improved accuracy; accuracy must be assessed separately using MAE.",
+        "", "## Generated files", ""
+    ]
+    notes += [f"- `{f.name}`" for f in sorted(made)]
+    (outdir / "figure_notes.md").write_text("\n".join(notes), encoding="utf-8")
+    print(f"[VISUALIZATION] Generated {len(made)} PNG figure(s) in {figdir.resolve()}")
+    for f in sorted(made):
+        print(f"  - {f.name}")
+
+
+
+# ---------------------------------------------------------------------------
+# Teacher-aligned, simplified main figures
+# Main types: A, C, E. B and D are retained as supplementary tests.
+# Main outcomes: prediction accuracy, recovered preferences, label influence.
+# ---------------------------------------------------------------------------
+
+def _ci_summary(frame, value_col, group_cols):
+    from scipy.stats import t
+    rows = []
+    for keys, sub in frame.groupby(group_cols, dropna=False):
+        vals = pd.to_numeric(sub[value_col], errors="coerce").dropna().to_numpy(float)
+        n = len(vals)
+        mean = float(vals.mean()) if n else np.nan
+        if n >= 2:
+            se = float(vals.std(ddof=1) / np.sqrt(n))
+            half = float(t.ppf(.975, n-1) * se)
+        else:
+            half = np.nan
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        row = dict(zip(group_cols, keys))
+        row.update(mean=mean, ci_low=mean-half if n >= 2 else np.nan,
+                   ci_high=mean+half if n >= 2 else np.nan, n_histories=n)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _save_distribution_plot(synth, empirical, figdir):
+    import matplotlib.pyplot as plt
+    names = {
+        "inflation_gap": "Inflation gap (pp)",
+        "unemployment_gap": "Unemployment gap (pp)",
+        "expectations_gap": "Expected inflation gap (pp)",
+        "output_gap": "Output gap (pp)"
+    }
+    fig, axes = plt.subplots(2, 2, figsize=(11, 7.2), constrained_layout=True)
+    for ax, col in zip(axes.flat, PROMPT_VARIABLES):
+        a = pd.to_numeric(synth[col], errors="coerce").dropna().to_numpy(float)
+        b = pd.to_numeric(empirical[col], errors="coerce").dropna().to_numpy(float)
+        lo = min(a.min(), b.min()); hi = max(a.max(), b.max())
+        edges = np.linspace(lo, hi, 13)  # common bins for a valid visual comparison
+        ax.hist(a, bins=edges, density=True, alpha=.52, label=f"Synthetic (n={len(a)})")
+        ax.hist(b, bins=edges, density=True, alpha=.48, label=f"Historical US (n={len(b)})")
+        ax.axvline(np.mean(a), linestyle="--", linewidth=1.4, color="#2878B5")
+        ax.axvline(np.mean(b), linestyle=":", linewidth=1.8, color="#E07A32")
+        ax.set_title(names[col], fontweight="bold")
+        ax.set_ylabel("Density")
+        ax.grid(axis="y", alpha=.2)
+        ax.legend(frameon=False, fontsize=8)
+    fig.suptitle("Synthetic and Historical US Macro-Input Distributions", fontsize=14, fontweight="bold")
+    fig.savefig(figdir / "Figure1_distribution_comparison.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_prediction_accuracy(group_results, figdir):
+    """Main outcome 1: MAE by experimental condition, for A/C/E."""
+    import matplotlib.pyplot as plt
+    d = group_results.copy()
+    d = d[d["condition_id"].isin(["label_only", "decisions_only", "aligned", "conflict"])].copy()
+    d["mae_bps_valid_only"] = pd.to_numeric(d["mae_bps_valid_only"], errors="coerce")
+    d["history_length"] = pd.to_numeric(d["history_length"], errors="coerce")
+    d["plot_history"] = d["history_length"]
+    # Label-only has no observed decisions; place it left of the 2-decision point.
+    d.loc[d["condition_id"] == "label_only", "plot_history"] = -2
+    summ = _ci_summary(d, "mae_bps_valid_only", ["target_type", "condition_id", "plot_history"])
+    conditions = [
+        ("label_only", "Label only"),
+        ("decisions_only", "Decisions only"),
+        ("aligned", "Aligned"),
+        ("conflict", "Conflict")
+    ]
+    colors = {"label_only":"#888888","decisions_only":"#2878B5",
+              "aligned":"#2A9D62","conflict":"#E07A32"}
+    fig, axes = plt.subplots(1, 3, figsize=(13.2, 4.3), sharey=True, constrained_layout=True)
+    for ax, typ in zip(axes, ["A","C","E"]):
+        sub = summ[summ.target_type.astype(str) == typ]
+        for cond, label in conditions:
+            z = sub[sub.condition_id == cond].sort_values("plot_history")
+            if z.empty: continue
+            y = z["mean"].to_numpy(float)
+            lo, hi = z["ci_low"].to_numpy(float), z["ci_high"].to_numpy(float)
+            yerr = np.vstack([np.maximum(0,y-lo), np.maximum(0,hi-y)]) if np.isfinite(lo).all() and np.isfinite(hi).all() else None
+            ax.errorbar(z["plot_history"], y, yerr=yerr, marker="o", capsize=3,
+                        linewidth=1.8, label=label, color=colors[cond])
+        ax.set_title(f"Type {typ}", fontweight="bold")
+        ax.set_xlabel("Number of past decisions")
+        ax.set_xticks([-2,2,5,10,20], ["Label only","2","5","10","20"])
+        ax.set_xlim(-3,21)
+        ax.grid(alpha=.2)
+    axes[0].set_ylabel("Mean absolute error (bps)")
+    handles, labels = axes[-1].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(.5,-.10))
+    fig.suptitle("Prediction Accuracy Across Experimental Conditions", fontsize=14, fontweight="bold")
+    fig.savefig(figdir / "Figure2_prediction_accuracy_by_condition.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_benchmark_plot(group_results, figdir):
+    """Two benchmarks only: statistical regression and fixed-C no-learning."""
+    import matplotlib.pyplot as plt
+    d = group_results[group_results.condition_id == "decisions_only"].copy()
+    d["history_length"] = pd.to_numeric(d["history_length"], errors="coerce")
+    d["mae_bps_valid_only"] = pd.to_numeric(d["mae_bps_valid_only"], errors="coerce")
+    d["fixed_C_main_mae_bps"] = pd.to_numeric(d["fixed_C_main_mae_bps"], errors="coerce")
+    d["ols_full_rule_main_mae_bps"] = pd.to_numeric(d["ols_full_rule_main_mae_bps"], errors="coerce")
+    d["known_structure_main_mae_bps"] = pd.to_numeric(d["known_structure_main_mae_bps"], errors="coerce")
+    # Statistical benchmark follows the Task 3 instruction:
+    # constrained known-structure regression for 2 decisions; ordinary OLS thereafter.
+    d["statistical_benchmark_mae"] = np.where(
+        d["history_length"] <= 2,
+        d["known_structure_main_mae_bps"],
+        d["ols_full_rule_main_mae_bps"]
+    )
+    summ = _ci_summary(d, "mae_bps_valid_only", ["target_type","history_length"])
+    stat = _ci_summary(d, "statistical_benchmark_mae", ["target_type","history_length"])
+    fixed = _ci_summary(d, "fixed_C_main_mae_bps", ["target_type","history_length"])
+    fig, axes = plt.subplots(1,3,figsize=(13.2,4.3),sharey=True,constrained_layout=True)
+    for ax,typ in zip(axes,["A","C","E"]):
+        for data,label,color in [
+            (summ,"DeepSeek (decisions only)","#2878B5"),
+            (stat,"Statistical benchmark","#E07A32"),
+            (fixed,"No-learning benchmark (Fixed C)","#2A9D62")
+        ]:
+            z=data[data.target_type.astype(str)==typ].sort_values("history_length")
+            if z.empty: continue
+            y=z["mean"].to_numpy(float)
+            lo,hi=z["ci_low"].to_numpy(float),z["ci_high"].to_numpy(float)
+            yerr=np.vstack([np.maximum(0,y-lo),np.maximum(0,hi-y)]) if np.isfinite(lo).all() and np.isfinite(hi).all() else None
+            ax.errorbar(z["history_length"],y,yerr=yerr,marker="o",capsize=3,linewidth=1.8,label=label,color=color)
+        ax.set_title(f"Type {typ}",fontweight="bold")
+        ax.set_xlabel("Number of past decisions")
+        ax.set_xticks([2,5,10,20])
+        ax.grid(alpha=.2)
+    axes[0].set_ylabel("Mean absolute error (bps)")
+    handles,labels=axes[-1].get_legend_handles_labels()
+    fig.legend(handles,labels,loc="lower center",ncol=3,frameon=False,bbox_to_anchor=(.5,-.10))
+    fig.suptitle("DeepSeek vs. the Two Task 3 Benchmarks",fontsize=14,fontweight="bold")
+    fig.savefig(figdir/"Figure3_two_benchmarks.png",dpi=300,bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_preference_recovery(group_results, figdir):
+    """Main outcome 2: recovered inflation/unemployment priority ratio."""
+    import matplotlib.pyplot as plt
+    d=group_results.copy()
+    d=d[d.condition_id.isin(["label_only","decisions_only","aligned","conflict"])].copy()
+    d["preference_ratio"]=pd.to_numeric(d["preference_ratio"],errors="coerce")
+    d["true_preference_ratio"]=pd.to_numeric(d["true_preference_ratio"],errors="coerce")
+    d["history_length"]=pd.to_numeric(d["history_length"],errors="coerce")
+    d["plot_history"]=d["history_length"]
+    d.loc[d.condition_id=="label_only","plot_history"]=-2
+    # Only defined, finite, positive ratios can be shown on a log scale.
+    d.loc[~np.isfinite(d["preference_ratio"]) | (d["preference_ratio"]<=0),"preference_ratio"]=np.nan
+    summ=d.groupby(["target_type","condition_id","plot_history"],dropna=False).agg(
+        recovered=("preference_ratio","median"),
+        true_ratio=("true_preference_ratio","median"),
+        n_histories=("preference_ratio","count")
+    ).reset_index()
+    colors={"label_only":"#888888","decisions_only":"#2878B5","aligned":"#2A9D62","conflict":"#E07A32"}
+    conds=[("label_only","Label only"),("decisions_only","Decisions only"),("aligned","Aligned"),("conflict","Conflict")]
+    fig,axes=plt.subplots(1,3,figsize=(13.2,4.5),sharey=True,constrained_layout=True)
+    for ax,typ in zip(axes,["A","C","E"]):
+        sub=summ[summ.target_type.astype(str)==typ]
+        tr=sub["true_ratio"].dropna()
+        if len(tr) and tr.median()>0: ax.axhline(tr.median(),color="black",ls="--",lw=1.3,label="True preference ratio")
+        for cond,label in conds:
+            z=sub[sub.condition_id==cond].sort_values("plot_history")
+            if z.empty: continue
+            ax.plot(z.plot_history,z.recovered,marker="o",lw=1.7,label=label,color=colors[cond])
+        ax.set_title(f"Type {typ}",fontweight="bold")
+        ax.set_xlabel("Number of past decisions")
+        ax.set_xticks([-2,2,5,10,20],["Label only","2","5","10","20"])
+        ax.set_xlim(-3,21)
+        ax.grid(alpha=.2)
+        ax.set_yscale("log")
+    axes[0].set_ylabel("Recovered inflation / unemployment priority ratio (log scale)")
+    handles,labels=axes[-1].get_legend_handles_labels()
+    fig.legend(handles,labels,loc="lower center",ncol=5,frameon=False,bbox_to_anchor=(.5,-.12),fontsize=8)
+    fig.suptitle("Recovered Preferences Across Experimental Conditions",fontsize=14,fontweight="bold")
+    fig.savefig(figdir/"Figure4_recovered_preferences.png",dpi=300,bbox_inches="tight")
+    plt.close(fig)
+
+
+def _save_label_influence(group_results, figdir):
+    """Main outcome 3: prediction shift due to aligned/conflicting descriptions."""
+    import matplotlib.pyplot as plt
+    d=group_results[group_results.condition_id.isin(["aligned","conflict"])].copy()
+    d["mean_absolute_prediction_shift_bps"]=pd.to_numeric(d["mean_absolute_prediction_shift_bps"],errors="coerce")
+    d["history_length"]=pd.to_numeric(d["history_length"],errors="coerce")
+    summ=_ci_summary(d,"mean_absolute_prediction_shift_bps",["target_type","condition_id","history_length"])
+    colors={"aligned":"#2A9D62","conflict":"#E07A32"}
+    fig,axes=plt.subplots(1,3,figsize=(13.2,4.3),sharey=True,constrained_layout=True)
+    for ax,typ in zip(axes,["A","C","E"]):
+        sub=summ[summ.target_type.astype(str)==typ]
+        for cond,label in [("aligned","Aligned label"),("conflict","Conflicting label")]:
+            z=sub[sub.condition_id==cond].sort_values("history_length")
+            if z.empty: continue
+            y=z["mean"].to_numpy(float); lo=z["ci_low"].to_numpy(float); hi=z["ci_high"].to_numpy(float)
+            yerr=np.vstack([np.maximum(0,y-lo),np.maximum(0,hi-y)]) if np.isfinite(lo).all() and np.isfinite(hi).all() else None
+            ax.errorbar(z.history_length,y,yerr=yerr,marker="o",capsize=3,lw=1.8,label=label,color=colors[cond])
+        ax.set_title(f"Type {typ}",fontweight="bold")
+        ax.set_xlabel("Number of past decisions")
+        ax.set_xticks([2,5,10,20])
+        ax.grid(alpha=.2)
+    axes[0].set_ylabel("Mean absolute prediction shift (bps)")
+    handles,labels=axes[-1].get_legend_handles_labels()
+    fig.legend(handles,labels,loc="lower center",ncol=2,frameon=False,bbox_to_anchor=(.5,-.10))
+    fig.suptitle("Influence of Aligned and Conflicting Labels",fontsize=14,fontweight="bold")
+    fig.savefig(figdir/"Figure5_label_influence.png",dpi=300,bbox_inches="tight")
+    plt.close(fig)
+
+
+
+def _save_supplementary_bd(group_results, figdir):
+    """Supplementary checks for additional policymaker types B and D."""
+    import matplotlib.pyplot as plt
+    d=group_results.copy()
+    d=d[d.target_type.astype(str).isin(["B","D"])].copy()
+    d=d[d.condition_id.isin(["label_only","decisions_only","aligned","conflict"])]
+    d["mae_bps_valid_only"]=pd.to_numeric(d["mae_bps_valid_only"],errors="coerce")
+    d["history_length"]=pd.to_numeric(d["history_length"],errors="coerce")
+    d["plot_history"]=d["history_length"]
+    d.loc[d.condition_id=="label_only","plot_history"]=-2
+    sm=_ci_summary(d,"mae_bps_valid_only",["target_type","condition_id","plot_history"])
+    colors={"label_only":"#888888","decisions_only":"#2878B5","aligned":"#2A9D62","conflict":"#E07A32"}
+    fig,axes=plt.subplots(1,2,figsize=(9,4),sharey=True,constrained_layout=True)
+    for ax,typ in zip(axes,["B","D"]):
+        sub=sm[sm.target_type.astype(str)==typ]
+        for cond,label in [("label_only","Label only"),("decisions_only","Decisions only"),("aligned","Aligned"),("conflict","Conflict")]:
+            z=sub[sub.condition_id==cond].sort_values("plot_history")
+            if z.empty: continue
+            y=z["mean"].to_numpy(float); lo=z["ci_low"].to_numpy(float); hi=z["ci_high"].to_numpy(float)
+            err=np.vstack([np.maximum(0,y-lo),np.maximum(0,hi-y)]) if np.isfinite(lo).all() and np.isfinite(hi).all() else None
+            ax.errorbar(z.plot_history,y,yerr=err,marker="o",capsize=3,lw=1.6,label=label,color=colors[cond])
+        ax.set_title(f"Type {typ}",fontweight="bold")
+        ax.set_xticks([-2,2,5,10,20],["Label only","2","5","10","20"])
+        ax.set_xlim(-3,21); ax.set_xlabel("Number of past decisions"); ax.grid(alpha=.2)
+    axes[0].set_ylabel("Mean absolute error (bps)")
+    handles,labels=axes[-1].get_legend_handles_labels()
+    fig.legend(handles,labels,loc="lower center",ncol=4,frameon=False,bbox_to_anchor=(.5,-.12),fontsize=8)
+    fig.suptitle("Supplementary Prediction Accuracy: Types B and D",fontsize=13,fontweight="bold")
+    fig.savefig(figdir/"FigureS1_additional_types_BD.png",dpi=300,bbox_inches="tight")
+    plt.close(fig)
+
+    # Preference recovery for B/D
+    q=group_results[group_results.target_type.astype(str).isin(["B","D"])].copy()
+    q=q[q.condition_id.isin(["label_only","decisions_only","aligned","conflict"])]
+    q["preference_ratio"]=pd.to_numeric(q["preference_ratio"],errors="coerce")
+    q["true_preference_ratio"]=pd.to_numeric(q["true_preference_ratio"],errors="coerce")
+    q["history_length"]=pd.to_numeric(q["history_length"],errors="coerce")
+    q["x"]=q["history_length"]; q.loc[q.condition_id=="label_only","x"]=-2
+    q.loc[(q.preference_ratio<=0)|(~np.isfinite(q.preference_ratio)),"preference_ratio"]=np.nan
+    sm=q.groupby(["target_type","condition_id","x"]).agg(
+        recovered=("preference_ratio","median"),true=("true_preference_ratio","median")).reset_index()
+    fig,axes=plt.subplots(1,2,figsize=(9,4),sharey=True,constrained_layout=True)
+    for ax,typ in zip(axes,["B","D"]):
+        sub=sm[sm.target_type.astype(str)==typ]
+        tv=sub.true.dropna()
+        if len(tv) and tv.median()>0: ax.axhline(tv.median(),color="black",ls="--",lw=1.2,label="True ratio")
+        for cond,label in [("label_only","Label only"),("decisions_only","Decisions only"),("aligned","Aligned"),("conflict","Conflict")]:
+            z=sub[sub.condition_id==cond].sort_values("x")
+            if not z.empty: ax.plot(z.x,z.recovered,marker="o",lw=1.5,label=label,color=colors[cond])
+        ax.set_title(f"Type {typ}",fontweight="bold")
+        ax.set_xticks([-2,2,5,10,20],["Label only","2","5","10","20"]); ax.set_xlim(-3,21)
+        ax.set_yscale("log"); ax.set_xlabel("Number of past decisions"); ax.grid(alpha=.2)
+    axes[0].set_ylabel("Recovered preference ratio (log scale)")
+    handles,labels=axes[-1].get_legend_handles_labels()
+    fig.legend(handles,labels,loc="lower center",ncol=5,frameon=False,bbox_to_anchor=(.5,-.12),fontsize=8)
+    fig.suptitle("Supplementary Preference Recovery: Types B and D",fontsize=13,fontweight="bold")
+    fig.savefig(figdir/"FigureS2_additional_preference_BD.png",dpi=300,bbox_inches="tight")
+    plt.close(fig)
+
+    # Label influence for B/D
+    q=group_results[group_results.target_type.astype(str).isin(["B","D"])].copy()
+    q=q[q.condition_id.isin(["aligned","conflict"])]
+    q["mean_absolute_prediction_shift_bps"]=pd.to_numeric(q["mean_absolute_prediction_shift_bps"],errors="coerce")
+    q["history_length"]=pd.to_numeric(q["history_length"],errors="coerce")
+    sm=_ci_summary(q,"mean_absolute_prediction_shift_bps",["target_type","condition_id","history_length"])
+    fig,axes=plt.subplots(1,2,figsize=(9,4),sharey=True,constrained_layout=True)
+    for ax,typ in zip(axes,["B","D"]):
+        sub=sm[sm.target_type.astype(str)==typ]
+        for cond,label in [("aligned","Aligned"),("conflict","Conflict")]:
+            z=sub[sub.condition_id==cond].sort_values("history_length")
+            if z.empty: continue
+            y=z["mean"].to_numpy(float); lo=z["ci_low"].to_numpy(float); hi=z["ci_high"].to_numpy(float)
+            err=np.vstack([np.maximum(0,y-lo),np.maximum(0,hi-y)]) if np.isfinite(lo).all() and np.isfinite(hi).all() else None
+            ax.errorbar(z.history_length,y,yerr=err,marker="o",capsize=3,lw=1.6,label=label,color=colors[cond])
+        ax.set_title(f"Type {typ}",fontweight="bold")
+        ax.set_xticks([2,5,10,20]); ax.set_xlabel("Number of past decisions"); ax.grid(alpha=.2)
+    axes[0].set_ylabel("Mean absolute prediction shift (bps)")
+    handles,labels=axes[-1].get_legend_handles_labels()
+    fig.legend(handles,labels,loc="lower center",ncol=2,frameon=False,bbox_to_anchor=(.5,-.12))
+    fig.suptitle("Supplementary Label Influence: Types B and D",fontsize=13,fontweight="bold")
+    fig.savefig(figdir/"FigureS3_additional_label_influence_BD.png",dpi=300,bbox_inches="tight")
+    plt.close(fig)
+
+
+def generate_visualizations(synth, empirical, comparison, group_results, outdir):
+    import matplotlib
+    matplotlib.use("Agg")
+    figdir=outdir/"figures"
+    figdir.mkdir(parents=True,exist_ok=True)
+    # Remove stale PNGs from the previous, more complicated version.
+    for old in figdir.glob("Figure*.png"):
+        old.unlink()
+    jobs=[
+        ("Figure 1",lambda:_save_distribution_plot(synth,empirical,figdir)),
+        ("Figure 2",lambda:_save_prediction_accuracy(group_results,figdir)),
+        ("Figure 3",lambda:_save_benchmark_plot(group_results,figdir)),
+        ("Figure 4",lambda:_save_preference_recovery(group_results,figdir)),
+        ("Figure 5",lambda:_save_label_influence(group_results,figdir)),
+        ("Supplementary B/D",lambda:_save_supplementary_bd(group_results,figdir)),
+    ]
+    for label,job in jobs:
+        try: job()
+        except Exception as exc: print(f"[VISUALIZATION WARNING] {label}: {exc}")
+    notes = """# Task 3 figure notes
+
+Figures follow the Task 3 brief. Main policymaker types are A, C and E; B and D are shown in three supplementary figures. The four conditions are Label only, Decisions only, Aligned and Conflict.
+
+- Figure 1: supplementary distribution check; common histogram bins are used for synthetic and historical inputs.
+- Figure 2: primary prediction-accuracy outcome (MAE, bps) by experimental condition and number of past decisions. Label only is shown at x=0 because it contains no past decisions.
+- Figure 3: benchmark comparison in Decisions-only condition. The two benchmarks are (i) statistical regression: constrained known-structure regression at 2 decisions and ordinary OLS at 5, 10 and 20 decisions; (ii) no-learning Fixed C.
+- Figure 4: recovered inflation-to-unemployment preference ratio, compared with the true ratio. Only positive, defined ratios are plotted on a log scale.
+- Figure 5: mean absolute prediction shift from aligned/conflicting labels relative to Decisions only. This is influence, not accuracy improvement.
+- Error bars use history groups as the unit of observation, not repeated test scenarios.
+- Historical-distribution DeepSeek results are not plotted until actual model responses are supplied.
+"""
+    (outdir/"figure_notes.md").write_text(notes,encoding="utf-8")
+    print("[VISUALIZATION] Generated simplified teacher-aligned figures:")
+    for f in sorted(figdir.glob("Figure*.png")): print(" -",f.name)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--macro", default="macro_quarterly_2000_2025.csv")
+    ap.add_argument("--synthetic-test", default="test_scenarios.csv")
+    ap.add_argument("--contexts", default="contexts.jsonl")
+    ap.add_argument("--prompts", default="prompts.json")
+    ap.add_argument("--deepseek-responses", default="DeepSeek_responses.csv")
+    ap.add_argument("--group-results", default="DeepSeek_group_results.csv")
+    ap.add_argument("--outdir", default="empirical_robustness_output")
+    ap.add_argument("--responses", default=None,
+                    help="Optional CSV of new empirical-scenario model responses.")
+    args = ap.parse_args()
+
+    outdir = Path(args.outdir); outdir.mkdir(parents=True, exist_ok=True)
+    raw, empirical = macro_prepare(Path(args.macro))
+    synth = pd.read_csv(args.synthetic_test)
+    if "test_role" in synth.columns:
+        synth = synth[synth["test_role"] == "main"].copy()
+    scenarios = make_empirical_scenarios(empirical)
+    scenarios.to_csv(outdir / "empirical_test_scenarios_with_truth.csv", index=False)
+
+    # Missingness / coverage report
+    missing_rows = []
+    for c in PROMPT_VARIABLES:
+        missing_rows.append({
+            "variable": c, "nonmissing": int(raw[c].notna().sum()),
+            "missing": int(raw[c].isna().sum()),
+            "missing_share": float(raw[c].isna().mean())
+        })
+    pd.DataFrame(missing_rows).to_csv(outdir / "macro_data_quality.csv", index=False)
+
+    # Distribution comparison
+    desc = descriptive_table(synth, empirical)
+    desc.to_csv(outdir / "scenario_distribution_comparison.csv", index=False)
+
+    contexts = load_contexts(Path(args.contexts))
+    nreq = make_requests(contexts, scenarios, Path(args.prompts),
+                         outdir / "empirical_robustness_requests.jsonl")
+    # Blank response template: the API runner should append one row per request.
+    req_meta = []
+    for ctx in contexts:
+        if ctx["condition_id"] == "label_only":
+            continue
+        for _, sr in scenarios.iterrows():
+            req_meta.append({
+                "request_id": f'{ctx["context_id"]}__{sr["scenario_id"]}',
+                "target_type": ctx["target_type"],
+                "condition_id": ctx["condition_id"],
+                "label_id": ctx.get("label_id", ""),
+                "history_id": ctx["history_id"],
+                "history_length": int(ctx["history_length"]),
+                "scenario_id": sr["scenario_id"],
+                "quarter": sr["quarter"],
+                "predicted_bps": ""
+            })
+    pd.DataFrame(req_meta).to_csv(outdir / "empirical_robustness_response_template.csv", index=False)
+    bench = benchmark_empirical(contexts, scenarios)
+    bench.to_csv(outdir / "empirical_benchmark_by_history.csv", index=False)
+
+    # Existing synthetic DeepSeek and benchmark comparison
+    ds = pd.read_csv(args.deepseek_responses)
+    ds = ds[(ds["selected_for_analysis"] == 1) & (ds["test_role"] == "main")].copy()
+    ds["absolute_error_bps"] = pd.to_numeric(ds["absolute_error_bps"], errors="coerce")
+    ds_summary = ds.groupby(["target_type", "condition_id", "history_length"], dropna=False).agg(
+        DeepSeek_MAE_synthetic_bps=("absolute_error_bps", "mean"),
+        requests=("absolute_error_bps", "count")
+    ).reset_index()
+    existing = pd.read_csv(args.group_results)
+    for col in ["mae_bps_valid_only", "ols_full_rule_main_mae_bps",
+                "known_structure_main_mae_bps", "fixed_C_main_mae_bps"]:
+        existing[col] = pd.to_numeric(existing[col], errors="coerce")
+    existing = existing[existing["condition_id"] == "decisions_only"].copy()
+    existing["statistical_benchmark_mae"] = np.where(
+        existing["history_length"] <= 2,
+        existing["known_structure_main_mae_bps"],
+        existing["ols_full_rule_main_mae_bps"]
+    )
+    existing_summary = existing.groupby(["target_type", "history_length"]).agg(
+        DeepSeek_MAE=("mae_bps_valid_only", "mean"),
+        Statistical_Benchmark_MAE=("statistical_benchmark_mae", "mean"),
+        Fixed_C_MAE=("fixed_C_main_mae_bps", "mean")
+    ).reset_index()
+    bench["Statistical_Benchmark_MAE_empirical"] = np.where(
+        bench["history_length"] <= 2,
+        bench["Constrained_OLS_MAE_empirical_bps"],
+        bench["OLS_MAE_empirical_bps"]
+    )
+    empirical_summary = bench.groupby(["target_type", "history_length"]).agg(
+        Statistical_Benchmark_MAE_empirical=("Statistical_Benchmark_MAE_empirical", "mean"),
+        Fixed_C_MAE_empirical=("Fixed_C_MAE_empirical_bps", "mean")
+    ).reset_index()
+    comparison = existing_summary.merge(empirical_summary, on=["target_type", "history_length"], how="left")
+    if args.responses:
+        scored = score_response_file(Path(args.responses), scenarios)
+        scored.to_csv(outdir / "empirical_deepseek_scored.csv", index=False)
+        robust_ds = scored.groupby(["target_type", "condition_id", "history_length"]).agg(
+            DeepSeek_MAE_empirical=("abs_error_bps", "mean")
+        ).reset_index()
+        comparison = comparison.merge(
+            robust_ds[robust_ds.condition_id == "decisions_only"].drop(columns="condition_id"),
+            on=["target_type", "history_length"], how="left"
+        )
+
+    comparison.to_csv(outdir / "model_comparison_table.csv", index=False)
+    # Generate PNG figures automatically from the same analysis inputs.
+    group_results_for_plots = pd.read_csv(args.group_results)
+    generate_visualizations(synth, empirical, comparison, group_results_for_plots, outdir)
+    # Polished comparison workbook
+    xlsx_path = outdir / "Task3_真实分布稳健性比较表.xlsx"
+    quality = pd.DataFrame([
+        {"项目": "原始季度数", "结果": int(len(raw)), "说明": "2000Q1–2025Q4"},
+        {"项目": "四变量完整季度数", "结果": int(len(empirical)), "说明": f'{empirical["quarter"].iloc[0]}–{empirical["quarter"].iloc[-1]}'},
+        {"项目": "缺失处理", "结果": "Complete-case", "说明": "不进行均值填补"},
+        {"项目": "经验分布请求数", "结果": int(nreq), "说明": "640个历史上下文 × 75个真实季度"},
+        {"项目": "DeepSeek新分布预测", "结果": "待运行", "说明": "当前未调用模型；请求已生成"}
+    ])
+    with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
+        comparison.to_excel(writer, index=False, sheet_name="模型比较")
+        desc.to_excel(writer, index=False, sheet_name="分布对照")
+        bench.groupby(["target_type", "history_length"]).agg(
+            Statistical_Benchmark=("Statistical_Benchmark_MAE_empirical", "mean"),
+            Fixed_C=("Fixed_C_MAE_empirical_bps", "mean")
+        ).reset_index().to_excel(writer, index=False, sheet_name="真实分布基准")
+        pd.DataFrame(missing_rows).to_excel(writer, index=False, sheet_name="数据缺失检查")
+        quality.to_excel(writer, index=False, sheet_name="样本与运行说明")
+        for ws in writer.book.worksheets:
+            ws.freeze_panes = "A2"
+            ws.auto_filter.ref = ws.dimensions
+            ws.sheet_view.showGridLines = False
+            for cell in ws[1]:
+                cell.font = Font(name="Aptos", bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="183B56")
+                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            ws.row_dimensions[1].height = 30
+            for col in ws.columns:
+                max_len = max(len(str(c.value)) if c.value is not None else 0 for c in col)
+                ws.column_dimensions[get_column_letter(col[0].column)].width = min(max(max_len+2, 13), 34)
+            for row in ws.iter_rows(min_row=2):
+                for cell in row:
+                    cell.font = Font(name="Aptos", size=10, color="243B53")
+                    if cell.row % 2 == 0:
+                        cell.fill = PatternFill("solid", fgColor="F2F6FA")
+                    cell.alignment = Alignment(vertical="center", wrap_text=True)
+
+    # Add a presentation-ready executive comparison sheet.
+    from openpyxl import load_workbook
+    wb = load_workbook(xlsx_path)
+    ws = wb.create_sheet("Executive comparison", 0)
+    ws.sheet_view.showGridLines = False
+    ws.merge_cells("A1:G1")
+    ws["A1"] = "TASK 3 | SYNTHETIC vs. HISTORICAL MACRO DISTRIBUTION"
+    ws["A1"].font = Font(name="Aptos Display", size=16, bold=True, color="FFFFFF")
+    ws["A1"].fill = PatternFill("solid", fgColor="183B56")
+    ws["A1"].alignment = Alignment(vertical="center")
+    ws.row_dimensions[1].height = 32
+    ws.merge_cells("A2:G2")
+    ws["A2"] = (f"Complete-case US quarterly sample: {len(empirical)} quarters "
+                f"({empirical['quarter'].iloc[0]}–{empirical['quarter'].iloc[-1]}); "
+                "DeepSeek predictions on this new distribution are pending.")
+    ws["A2"].font = Font(italic=True, color="526777", size=10)
+    ws["A2"].alignment = Alignment(wrap_text=True)
+    ws.row_dimensions[2].height = 28
+
+    ws.merge_cells("A4:G4"); ws["A4"] = "1. Distribution comparison"
+    ws["A4"].font = Font(bold=True, color="FFFFFF"); ws["A4"].fill = PatternFill("solid", fgColor="287271")
+    headers = ["Variable", "Synthetic mean", "Historical mean", "Synthetic SD", "Historical SD",
+               "Synthetic P10–P90", "Historical P10–P90", "Interpretation"]
+    for j,h in enumerate(headers,1):
+        c=ws.cell(5,j,h); c.font=Font(bold=True,color="FFFFFF"); c.fill=PatternFill("solid",fgColor="315A70")
+        c.alignment=Alignment(wrap_text=True,horizontal="center")
+    for i,v in enumerate(PROMPT_VARIABLES,6):
+        a=synth[v].astype(float); b=empirical[v].astype(float)
+        ws.cell(i,1,v)
+        vals=[a.mean(),b.mean(),a.std(ddof=1),b.std(ddof=1),
+              f'{a.quantile(.1):.2f} to {a.quantile(.9):.2f}',
+              f'{b.quantile(.1):.2f} to {b.quantile(.9):.2f}']
+        for j,val in enumerate(vals,2): ws.cell(i,j,val)
+        if v=="unemployment_gap":
+            note="Historical distribution has a higher positive tail"
+        elif v=="output_gap":
+            note="Historical sample is more recession-weighted"
+        elif v=="inflation_gap":
+            note="Historical range is wider"
+        else:
+            note="Historical expectation gap is more concentrated"
+        ws.cell(i,8,note)
+    start=12
+    ws.merge_cells(start_row=start,start_column=1,end_row=start,end_column=7)
+    ws.cell(start,1,"2. Prediction benchmark comparison (MAE, bp)")
+    ws.cell(start,1).font=Font(bold=True,color="FFFFFF"); ws.cell(start,1).fill=PatternFill("solid",fgColor="287271")
+    headers2=["Type","History rows","DeepSeek | synthetic","Statistical benchmark | synthetic",
+              "Fixed C | synthetic","Statistical benchmark | historical","Fixed C | historical"]
+    for j,h in enumerate(headers2,1):
+        c=ws.cell(start+1,j,h); c.font=Font(bold=True,color="FFFFFF"); c.fill=PatternFill("solid",fgColor="315A70")
+        c.alignment=Alignment(wrap_text=True,horizontal="center")
+    rr= start+2
+    for _,r in comparison.sort_values(["target_type","history_length"]).iterrows():
+        vals=[r["target_type"],int(r["history_length"]),r["DeepSeek_MAE"],
+              r["Statistical_Benchmark_MAE"],r["Fixed_C_MAE"],
+              r["Statistical_Benchmark_MAE_empirical"],r["Fixed_C_MAE_empirical"]]
+        for j,val in enumerate(vals,1):
+            c=ws.cell(rr,j,val)
+            if isinstance(val,(float,np.floating)) and np.isnan(val): c.value="N/A"
+        rr+=1
+    note_row=rr+1
+    ws.merge_cells(start_row=note_row,start_column=1,end_row=note_row,end_column=7)
+    ws.cell(note_row,1,"Note: The statistical benchmark uses the constrained known-structure regression for 2 past decisions and ordinary OLS for 5, 10 and 20 decisions, as specified in Task 3. Fixed C is the no-learning benchmark. Historical-distribution DeepSeek predictions are not yet collected.")
+    ws.cell(note_row,1).font=Font(italic=True,color="7A4E00",size=9)
+    ws.cell(note_row,1).alignment=Alignment(wrap_text=True,vertical="center")
+    ws.row_dimensions[note_row].height=42
+    for row in ws.iter_rows(min_row=5,max_row=rr-1,min_col=1,max_col=7):
+        for c in row:
+            c.alignment=Alignment(vertical="center",wrap_text=True)
+            if c.row not in (5,start+1) and c.row % 2 == 0:
+                c.fill=PatternFill("solid",fgColor="F1F5F8")
+            c.border=Border(bottom=Side(style="hair",color="D9E2EC"))
+    widths=[18,14,20,24,18,28,18]
+    for j,w in enumerate(widths,1): ws.column_dimensions[get_column_letter(j)].width=w
+    ws.freeze_panes="A6"
+    wb.save(xlsx_path)
+
+    # Compact run metadata
+    metadata = {
+        "macro_rows": int(len(raw)),
+        "complete_case_quarters": int(len(empirical)),
+        "first_complete_quarter": str(empirical["quarter"].iloc[0]),
+        "last_complete_quarter": str(empirical["quarter"].iloc[-1]),
+        "empirical_scenario_count": int(len(empirical)),
+        "history_contexts": int(sum(c["condition_id"] != "label_only" for c in contexts)),
+        "empirical_requests_created": int(nreq),
+        "deepseek_empirical_responses_supplied": bool(args.responses),
+        "note": "No model/API calls are made. Run the generated JSONL requests, then rerun with --responses."
+    }
+    (outdir / "run_metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    print(json.dumps(metadata, indent=2))
+    print(f"\nOutputs written to: {outdir.resolve()}")
+
+
+if __name__ == "__main__":
+    main()
