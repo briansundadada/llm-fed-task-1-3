@@ -1,0 +1,5 @@
+# Task 3 offline analysis environment verified during repository organization.
+# Keep the existing Task 1/2 dependency versions.
+-r requirements.txt
+scipy==1.13.1
+openpyxl==3.1.5
