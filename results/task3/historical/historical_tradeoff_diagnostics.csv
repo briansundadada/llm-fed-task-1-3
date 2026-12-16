@@ -1,0 +1,7 @@
+diagnostic,value,interpretation
+Historical test quarters,75.0,Complete-case US historical quarters.
+Quarters where at least two policymaker types choose different rates,69.0,Share indicates how often the test set distinguishes policymaker preferences.
+Share of quarters with all five types choosing identical rates,0.08,Lower share indicates more useful policy trade-off coverage.
+Mean max-min policy-rate spread (bp),30.066666666666666,Average spread between highest and lowest type-specific rule outputs.
+Quarters with any policymaker at -100bp bound,13.0,Checks lower-bound clipping.
+Quarters with any policymaker at +100bp bound,5.0,Checks upper-bound clipping.

@@ -1,0 +1,7 @@
+RESULT: PASSED
+Task 2 aligned to the frozen Task 3 experiment.
+48 train / 48 main test states; S000 is a separate neutral control.
+Five types x ten histories x 20 full-history rows = 1,000 saved decisions.
+All 645 contexts match their supplied histories, including nested lengths 2/5/10/20.
+All histories use training states only and reproduce the known policy rules.
+No split search, history resampling or model calls.

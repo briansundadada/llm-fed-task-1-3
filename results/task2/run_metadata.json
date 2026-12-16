@@ -1,0 +1,24 @@
+{
+  "status": "frozen_task3_aligned",
+  "source_sha256": {
+    "results/task1/scenarios.csv": "17e8b024a89f6ab7fb9f51b367902ea258f8328655f3f1ed860e0f1b2c65a78d",
+    "data/task3/design/contexts.jsonl": "997777bfe410ac06c9f4c95b75e4066bf3a31ff2b752368d1f736703b5ad3839",
+    "data/task3/synthetic/test_scenarios.csv": "54fc5f0050072be03d8afcd7f5f742949b60b052161575489cc6bda1910378c7"
+  },
+  "split_source": "Supplied Task 3 test scenarios; training states are their complement excluding S000.",
+  "history_source": "Supplied Task 3 decisions_only contexts; no sampling or seed search.",
+  "n_train": 48,
+  "n_main_test": 48,
+  "n_neutral_control": 1,
+  "n_types": 5,
+  "histories_per_type": 10,
+  "history_lengths": [
+    2,
+    5,
+    10,
+    20
+  ],
+  "n_contexts": 645,
+  "full_history_rows": 1000,
+  "generator_sha256": "1e1d1cbf9bb85845250567ce6f9146f222c8b6e0397565d9f255ac5ca0fc412a"
+}

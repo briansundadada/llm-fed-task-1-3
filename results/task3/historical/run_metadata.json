@@ -1,0 +1,18 @@
+{
+  "raw_quarters": 104,
+  "complete_case_quarters": 75,
+  "first_complete_quarter": "2007Q1",
+  "last_complete_quarter": "2025Q3",
+  "contexts_in_source": 645,
+  "contexts_by_condition": {
+    "conflict": 240,
+    "decisions_only": 200,
+    "aligned": 200,
+    "label_only": 5
+  },
+  "requests_created": 48375,
+  "includes_label_only": true,
+  "responses_supplied": true,
+  "excel": "robustness_results.xlsx",
+  "excel_formatting": "None; plain data tables only."
+}

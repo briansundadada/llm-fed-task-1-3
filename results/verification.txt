@@ -1,0 +1,10 @@
+RESULT: PASSED
+Historical panel: 104 quarters; calibration: 103 complete Okun observations.
+Task 1: 320 candidates, 144 eligible, 96 balanced base + S000 = 97 unique scenarios.
+Saved presentation order preserves all scenario IDs and inputs.
+Task 2: frozen Task 3 split; 48 train / 48 main test; S000 held separately.
+Five types x ten histories = 50 full histories, 1,000 saved decisions.
+All 645 Task 3 contexts match the exported histories and their nested prefixes.
+No history/test overlap. All saved decisions reproduce the policy rules.
+Held-out rounded-truth ratios (A-E): 4.843, 1.959, 0.984, 0.496, 0.203
+These checks validate material alignment; model results are in results/task3/.

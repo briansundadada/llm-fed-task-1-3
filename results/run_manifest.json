@@ -1,0 +1,52 @@
+{
+  "status": "passed; Task 2 aligned to frozen Task 3 split and histories",
+  "environment": {
+    "python": "3.9.13",
+    "numpy": "2.0.2",
+    "pandas": "2.3.3",
+    "matplotlib": "3.9.4"
+  },
+  "steps": [
+    "preprocess.py",
+    "calibrate_okun.py",
+    "generate_scenarios.py",
+    "generate_policymakers.py",
+    "verify_results.py"
+  ],
+  "sha256": {
+    "data/processed/macro_quarterly_2000_2025.csv": "7912def87e379578919781a1b9689ada7b9ec332d951c6c76a2ea5869a2e32d5",
+    "data/raw/GDPC1_2000_2025.csv": "1ce4eab382414b4d7d03bccd964cfdfbf3cb2ca1a9e62859850d6973389f1679",
+    "data/raw/GDPPOT_2000_2025.csv": "79e7e5ae2636c43e8129afccffa2cd70615d6fe36f1341e851385968513c11ec",
+    "data/raw/NROU_2000_2025.csv": "c9ba49ab090ff9cbbd47b5891498ed24770238009ee5d65a48409e5c7c65a8c3",
+    "data/raw/PCEPI_1999_2025.csv": "8a75cb9183b8d13f92c4bbf655a774ef3f01d84c278f260b325bc75d8ff6acc9",
+    "data/raw/SPF_PCE_median_2000_2025.csv": "e8d3feae0ff32b150aabc21f06c060c856f6d8bb2126102fbc9d6c5ba720985b",
+    "data/raw/UNRATE_2000_2025.csv": "2fd24d79fc21731879568759e7aca5fbca47f21c9a78c73921042f9cdaf1360f",
+    "data/task3/design/contexts.jsonl": "997777bfe410ac06c9f4c95b75e4066bf3a31ff2b752368d1f736703b5ad3839",
+    "data/task3/synthetic/test_scenarios.csv": "54fc5f0050072be03d8afcd7f5f742949b60b052161575489cc6bda1910378c7",
+    "requirements.txt": "9e3e97b1d730a14438014773f6e3f9778906ef851596992a8fe7096b237f308d",
+    "results/task1/correlations.csv": "5deb4c84076170fd939f1638a8903e6a6a30b0b75cd9cd9f12616c36a1937a17",
+    "results/task1/coverage.png": "10f02b02d3df74e69ec07d21ac911fec6b58cfe90d21521bef5468a396498967",
+    "results/task1/descriptive_statistics.csv": "fe134e19e45ae89584250e9c29d1e52736ebee686fa57e8f3ae8b775581bae52",
+    "results/task1/group_coverage.csv": "2dcfa1e6640e5209bfcacacb68b0787f1c69a68b32e2e6c8266f5bc50e11b76c",
+    "results/task1/okun_calibration.json": "246b6f26616beb13e2dda78945f077a76dacbf112688a246ded4fc4397a0805e",
+    "results/task1/okun_residuals.csv": "8b7ce052d007f4161e705ca44e2f04a771586b0fa7a67b593cc5f73372f489d3",
+    "results/task1/presentation_order.csv": "58c22283df2f6ee1276f636a78bf7aa7099a98c0e9cecfffd37129f3beb3a29a",
+    "results/task1/scenarios.csv": "17e8b024a89f6ab7fb9f51b367902ea258f8328655f3f1ed860e0f1b2c65a78d",
+    "results/task2/check_report.txt": "d01ac84dfb7ba250791d831a09e2b8f28cd15498c35d859379077c83e94d6ee1",
+    "results/task2/context_index.csv": "9ae9f7f07bfda1fd86d25a6555e90a9251064cced0dce7ecb0d3c50a8b7a206b",
+    "results/task2/decision_histories.csv": "cb3a6b3d54cb8417308d988833d710b539e303f81c8be35a32c8c766ad0cce73",
+    "results/task2/neutral_control.csv": "dada309e97987d05086fc7b363e282f0f0c324a7a2c68dbfbd8e10884ce29286",
+    "results/task2/policymaker_types.csv": "a8a5d0485d709c5116c069c5e76bf3c58c931ff8a516ea98898da4a30435ffff",
+    "results/task2/run_metadata.json": "9ee90267a3aa4d5caf6d45d7df689bb9774fdb60957d8ca6dcf2372e7060b044",
+    "results/task2/scenario_split.csv": "a2b6ee543f73c0a2c1e5bdd8661190646cebbb11fdeb752dab2370108a2d7626",
+    "results/task2/test_targets.csv": "091aa40724ea5aadc6ab2f0b2b309b6dc7f95c8cdb191f416081a418b969abfb",
+    "results/task2/true_policy_surfaces.png": "2f3368fc5c50be81a18335c99936d494d3efad4e3939ab8bd0aae77471992bbf",
+    "results/verification.txt": "de60f7b008566c95d06855e09ff110e05023ba7be5391c25e43c365f0f0b18ff",
+    "scripts/calibrate_okun.py": "752987aad05445bbc3dd8292bfa40eb183d9efcc9eeb9bd1575005063be04203",
+    "scripts/generate_policymakers.py": "1e1d1cbf9bb85845250567ce6f9146f222c8b6e0397565d9f255ac5ca0fc412a",
+    "scripts/generate_scenarios.py": "c790781045f3a4ca234704ed887ac6db6230aad6717009606c52a114af6c81a1",
+    "scripts/preprocess.py": "46da79f837a50116d62b77c8cde96489555bda165b2d8483168eb0ac08f6f5d1",
+    "scripts/run_pipeline.py": "c190758d8fe1d82fa925d68a81d1568ac3faeff5767b64d284533b13dd89eb20",
+    "scripts/verify_results.py": "1461430cf346b8bd81bd1e31a4273b326504b45ddcc1a67ed354fac50c16c57c"
+  }
+}

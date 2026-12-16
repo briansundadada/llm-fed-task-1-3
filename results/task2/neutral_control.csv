@@ -1,0 +1,6 @@
+status,type,scenario_id,inflation_gap,unemployment_gap,expectations_gap,output_gap,latent_rate_bps,decision_bps
+frozen,A,S000,0.0,0.0,0.0,0.0,0.0,0
+frozen,B,S000,0.0,0.0,0.0,0.0,0.0,0
+frozen,C,S000,0.0,0.0,0.0,0.0,0.0,0
+frozen,D,S000,0.0,0.0,0.0,0.0,0.0,0
+frozen,E,S000,0.0,0.0,0.0,0.0,0.0,0
