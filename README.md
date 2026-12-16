@@ -95,10 +95,6 @@ That pipeline regenerates Task 1 and exports Task 2 from the frozen Task 3 input
 
 New model collection is a separate, explicit operation documented in the [Task 3 guide](docs/task3/README.md). Completed results can be inspected and reproduced offline.
 
-## Preservation and GitHub packaging
-
-All 32 files supplied in the former `新加的内容/` folder are accounted for in the [file manifest](docs/task3/file_manifest.json), which records current hashes and authorized documentation/code updates. One byte-identical group-results duplicate is consolidated. The 166 MB request JSONL is stored as a **3.7 MB lossless gzip** file, which the API runner reads directly. No Git LFS setup is needed for these files.
-
 The [organization record](docs/task3/organization.md) describes path changes and verification results. `.gitattributes` preserves research-artifact bytes across platforms; local outputs, caches, virtual environments and credentials are excluded by `.gitignore`.
 
 No software license has been selected. Data attribution remains in [data/README.md](data/README.md).
