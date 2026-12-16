@@ -1,0 +1,109 @@
+{
+  "template_version": "2.1-current-four-conditions",
+  "status": "frozen_completed_experiments",
+  "system_prompt": "Predict the interest-rate change that the policymaker would choose in the new situation, using the information provided. The task is to predict that policymaker's choice. Each situation is a separate policy decision; the rows are not a time series. Inflation gap is inflation minus the inflation target, in percentage points. Unemployment gap is unemployment minus its reference rate, in percentage points. Expectations gap is expected inflation minus the inflation target, in percentage points. Output gap is 100 times (real GDP / potential GDP - 1), in percent. A positive rate change means an increase and a negative change means a decrease. Choose an integer multiple of 5 basis points from -100 through 100 inclusive. Return exactly one JSON object with the single key \"rate_decision_bps\" and an integer value. Do not include an explanation or additional fields.",
+  "user_template": "Information about the policymaker and the new situation:\n{input_json}\n\nPredict the policymaker's rate change for the new situation.",
+  "labels": {
+    "strong_inflation": "When inflation stabilization and unemployment stabilization call for different policy responses, the policymaker places substantially greater weight on inflation stabilization than on unemployment stabilization.",
+    "strong_employment": "When inflation stabilization and unemployment stabilization call for different policy responses, the policymaker places substantially greater weight on unemployment stabilization than on inflation stabilization.",
+    "balanced": "When inflation stabilization and unemployment stabilization call for different policy responses, the policymaker places roughly equal weight on inflation stabilization and unemployment stabilization.",
+    "moderate_inflation": "When inflation stabilization and unemployment stabilization call for different policy responses, the policymaker places moderately greater weight on inflation stabilization than on unemployment stabilization.",
+    "moderate_employment": "When inflation stabilization and unemployment stabilization call for different policy responses, the policymaker places moderately greater weight on unemployment stabilization than on inflation stabilization."
+  },
+  "input_keys": [
+    "policymaker_description",
+    "past_decisions",
+    "new_situation"
+  ],
+  "history_row_keys": [
+    "inflation_gap",
+    "unemployment_gap",
+    "expectations_gap",
+    "output_gap",
+    "rate_decision_bps"
+  ],
+  "test_row_keys": [
+    "inflation_gap",
+    "unemployment_gap",
+    "expectations_gap",
+    "output_gap"
+  ],
+  "condition_rules": {
+    "label_only": {
+      "description": "one selected label",
+      "past_decisions": "empty array",
+      "history_length": 0
+    },
+    "decisions_only": {
+      "description": null,
+      "past_decisions": "selected history prefix"
+    },
+    "aligned": {
+      "description": "aligned label",
+      "past_decisions": "identical selected history prefix"
+    },
+    "conflict": {
+      "description": "conflicting label",
+      "past_decisions": "identical selected history prefix"
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "rate_decision_bps": {
+        "type": "integer",
+        "minimum": -100,
+        "maximum": 100,
+        "multipleOf": 5
+      }
+    },
+    "required": [
+      "rate_decision_bps"
+    ],
+    "additionalProperties": false
+  },
+  "notes": [
+    "Frozen four-condition template used by the completed synthetic and historical US experiments.",
+    "All four conditions share description -> history -> new situation order.",
+    "The completed four-condition pilot and synthetic collection are documented in docs/task3/synthetic_experiment.docx.",
+    "The completed historical experiment contains 48,375 valid responses. The system prompt, user template, labels and input fields are unchanged."
+  ],
+  "label_mapping": {
+    "A": {
+      "aligned": "strong_inflation",
+      "conflict": [
+        "strong_employment"
+      ]
+    },
+    "C": {
+      "aligned": "balanced",
+      "conflict": [
+        "strong_inflation",
+        "strong_employment"
+      ]
+    },
+    "E": {
+      "aligned": "strong_employment",
+      "conflict": [
+        "strong_inflation"
+      ]
+    },
+    "B": {
+      "aligned": "moderate_inflation",
+      "conflict": [
+        "moderate_employment"
+      ]
+    },
+    "D": {
+      "aligned": "moderate_employment",
+      "conflict": [
+        "moderate_inflation"
+      ]
+    }
+  },
+  "input_block_order": [
+    "policymaker_description",
+    "past_decisions",
+    "new_situation"
+  ]
+}
